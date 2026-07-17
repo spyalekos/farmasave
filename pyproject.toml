@@ -1,0 +1,29 @@
+[project]
+name = "farmasave"
+version = "2.1.2"
+description = ""
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [
+    { name = "SpyAlekos", email = "spyalekos@gmail.com" }
+]
+dependencies = [
+  "flet>=0.80.1",
+  "fpdf2>=2.8.5",
+]
+
+[dependency-groups]
+dev = [
+  "flet[all]>=0.80.1",
+]
+
+[tool.flet]
+org = "com.mycompany"
+product = "farmasave"
+company = "SpyAlekos"
+copyright = "Copyright (C) 2026 by SpyAlekos"
+version = "2.1.2"
+build_number = "2"
+
+[tool.flet.app]
+path = "src"
