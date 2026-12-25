@@ -1,7 +1,7 @@
 [project]
 name = "farmasave"
-version = "2.1.2"
-description = ""
+version = "2.1.4"
+description = "PharmaSave - Διαχειριστής Φαρμάκων"
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [
@@ -14,16 +14,21 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-  "flet[all]>=0.80.1",
+  "flet-cli>=0.80.1",
+  "flet-desktop>=0.80.1",
+  "pyinstaller>=6.1.0",
 ]
 
 [tool.flet]
-org = "com.mycompany"
+org = "gr.spyalekos"
 product = "farmasave"
 company = "SpyAlekos"
-copyright = "Copyright (C) 2026 by SpyAlekos"
-version = "2.1.2"
-build_number = "2"
+copyright = "Copyright (C) 2026 SpyAlekos"
+version = "2.1.4"
+build_number = "4"
 
 [tool.flet.app]
 path = "src"
+
+[tool.flet.windows]
+impeller = false
