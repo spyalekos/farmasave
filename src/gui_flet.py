@@ -410,7 +410,8 @@ class MedicationApp:
             hint_text="Αναζήτηση φαρμάκου ή τύπου...",
             value=self.search_query,
             prefix_icon=ft.Icons.SEARCH_ROUNDED,
-            width=300,
+            width=300 if self.is_desktop() else None,
+            expand=not self.is_desktop(),
             height=40,
             text_size=13,
             bgcolor=SURFACE,
@@ -1105,15 +1106,21 @@ class MedicationApp:
 
         self.cal_grid_col.controls.clear()
 
+        is_desk = self.is_desktop()
+        cell_h = 82 if is_desk else 70
+        cell_pad = 6 if is_desk else 4
+        col_gap = 6 if is_desk else 4
+        self.cal_grid_col.spacing = col_gap
+
         # Weekday header row
         header_row = ft.Row(
-            spacing=6,
+            spacing=col_gap,
             controls=[
                 ft.Container(
                     expand=True,
                     alignment=ft.Alignment(0, 0),
                     padding=ft.Padding.symmetric(vertical=4),
-                    content=ft.Text(dname, size=12, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT),
+                    content=ft.Text(dname, size=11 if not is_desk else 12, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT),
                 )
                 for dname in calculations.WEEKDAY_NAMES_SHORT
             ],
@@ -1151,10 +1158,10 @@ class MedicationApp:
                         ft.Container(
                             bgcolor=RED_BG if item["runs_out_today"] else PRIMARY_BG,
                             border_radius=4,
-                            padding=ft.Padding.symmetric(horizontal=4, vertical=1),
+                            padding=ft.Padding.symmetric(horizontal=3, vertical=1),
                             content=ft.Text(
-                                f"{item['name'][:11]}",
-                                size=9,
+                                f"{item['name'][:8 if not is_desk else 11]}",
+                                size=8 if not is_desk else 9,
                                 color=pill_col,
                                 max_lines=1,
                                 overflow=ft.TextOverflow.ELLIPSIS,
@@ -1163,34 +1170,34 @@ class MedicationApp:
                     )
                 if len(entries) > 2:
                     badges.append(
-                        ft.Text(f"+{len(entries) - 2} ακόμα", size=9, color=TEXT_MUTED)
+                        ft.Text(f"+{len(entries) - 2}", size=8 if not is_desk else 9, color=TEXT_MUTED)
                     )
 
                 day_num_color = PRIMARY_LIGHT if is_today else TEXT_PRIMARY
                 top_bar = ft.Row(
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                     controls=[
-                        ft.Text(str(day_obj.day), size=12, weight=ft.FontWeight.BOLD, color=day_num_color),
-                        ft.Icon(ft.Icons.WARNING_ROUNDED, size=12, color=RED) if has_depletion else ft.Container(),
+                        ft.Text(str(day_obj.day), size=11 if not is_desk else 12, weight=ft.FontWeight.BOLD, color=day_num_color),
+                        ft.Icon(ft.Icons.WARNING_ROUNDED, size=11, color=RED) if has_depletion else ft.Container(),
                     ],
                 )
 
                 cell_card = ft.Container(
                     expand=True,
-                    height=82,
+                    height=cell_h,
                     bgcolor=bg,
                     border=ft.Border.all(border_w, border_col),
                     border_radius=8,
-                    padding=6,
+                    padding=cell_pad,
                     on_click=lambda e, d=day_obj: self._select_cal_day(d),
                     content=ft.Column(
-                        spacing=3,
+                        spacing=2,
                         controls=[top_bar, *badges],
                     ),
                 )
                 row_controls.append(cell_card)
 
-            self.cal_grid_col.controls.append(ft.Row(spacing=6, expand=True, controls=row_controls))
+            self.cal_grid_col.controls.append(ft.Row(spacing=col_gap, expand=True, controls=row_controls))
 
         # Populate right-hand day detail panel
         sel_date = self.cal_selected_date
@@ -1288,6 +1295,8 @@ class MedicationApp:
 
         btn_row = ft.Row(
             spacing=10,
+            wrap=True,
+            run_spacing=8,
             controls=[
                 ft.Button(content="Ανανέωση", icon=ft.Icons.REFRESH_ROUNDED, bgcolor=SURFACE_ALT, color=TEXT_PRIMARY, on_click=self.load_schedule),
                 ft.Button(content="Εκτύπωση PDF", icon=ft.Icons.PRINT_ROUNDED, bgcolor=PRIMARY_DARK, color="#ffffff", on_click=self.print_schedule, visible=self.is_desktop()),
@@ -1297,7 +1306,7 @@ class MedicationApp:
         self.load_schedule(update_page=False)
 
         return ft.Container(
-            padding=18,
+            padding=18 if self.is_desktop() else 12,
             expand=True,
             content=ft.Column(
                 expand=True,
@@ -1408,6 +1417,8 @@ class MedicationApp:
 
         btn_row = ft.Row(
             spacing=10,
+            wrap=True,
+            run_spacing=8,
             controls=[
                 ft.Button(content="Ενημέρωση Αποθέματος", icon=ft.Icons.INVENTORY_ROUNDED, bgcolor=PRIMARY_DARK, color="#ffffff", on_click=self.update_stock_dialog),
                 ft.Button(content="Ανανέωση", icon=ft.Icons.REFRESH_ROUNDED, bgcolor=SURFACE_ALT, color=TEXT_PRIMARY, on_click=self.load_stock),
@@ -1418,7 +1429,7 @@ class MedicationApp:
         self.load_stock(update_page=False)
 
         return ft.Container(
-            padding=18,
+            padding=18 if self.is_desktop() else 12,
             expand=True,
             content=ft.Column(
                 expand=True,
@@ -1514,58 +1525,152 @@ class MedicationApp:
     # Tab 4: I/O (JSON Backup & Restore with FilePicker)
     # ------------------------------------------------------------------
     def create_io_tab(self):
-        return ft.Container(
-            padding=40,
-            expand=True,
+        is_desk = self.is_desktop()
+        meds_count = len(database.get_all_medications())
+
+        export_card = ft.Container(
+            col={"xs": 12, "md": 6},
+            bgcolor=SURFACE,
+            border=ft.Border.all(1, BORDER_COLOR),
+            border_radius=12,
+            padding=18,
             content=ft.Column(
-                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                spacing=16,
+                spacing=10,
                 controls=[
-                    ft.Icon(ft.Icons.BACKUP_ROUNDED, size=48, color=PRIMARY_LIGHT),
-                    ft.Text("Διαχείριση Αντιγράφων Ασφαλείας", size=20, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
-                    ft.Text(
-                        "Εξάγετε όλα τα φάρμακα, τις δοσολογίες και τα αποθέματα σε αρχείο JSON ή επαναφέρετε από παλαιότερο αντίγραφο.",
-                        size=13,
-                        color=TEXT_SECONDARY,
-                        text_align=ft.TextAlign.CENTER,
-                    ),
-                    ft.Container(height=10),
                     ft.Row(
-                        alignment=ft.MainAxisAlignment.CENTER,
-                        spacing=16,
+                        spacing=10,
                         controls=[
-                            ft.Button(
-                                content="Εξαγωγή σε Αρχείο (JSON)",
-                                icon=ft.Icons.UPLOAD_FILE_ROUNDED,
-                                bgcolor=PRIMARY_DARK,
-                                color="#ffffff",
-                                on_click=self.export_data_click,
+                            ft.Container(
+                                width=38,
+                                height=38,
+                                border_radius=10,
+                                bgcolor=PRIMARY_BG,
+                                alignment=ft.Alignment(0, 0),
+                                content=ft.Icon(ft.Icons.UPLOAD_FILE_ROUNDED, color=PRIMARY_LIGHT, size=20),
                             ),
-                            ft.Button(
-                                content="Εισαγωγή από Αρχείο (JSON)",
-                                icon=ft.Icons.DOWNLOAD_ROUNDED,
-                                bgcolor=SURFACE_ALT,
-                                color=TEXT_PRIMARY,
-                                on_click=self.import_data_click,
+                            ft.Column(
+                                spacing=2,
+                                expand=True,
+                                controls=[
+                                    ft.Text("Εξαγωγή Αντιγράφου", size=15, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                                    ft.Text(f"{meds_count} καταχωρημένα φάρμακα", size=11, color=PRIMARY_LIGHT),
+                                ],
                             ),
                         ],
+                    ),
+                    ft.Text(
+                        "Αποθηκεύστε όλα τα φάρμακα, τις δοσολογίες και τα αποθέματα σε αρχείο JSON.",
+                        size=12,
+                        color=TEXT_SECONDARY,
+                    ),
+                    ft.Button(
+                        content="Εξαγωγή σε Αρχείο (JSON)",
+                        icon=ft.Icons.SAVE_ALT_ROUNDED,
+                        bgcolor=PRIMARY_DARK,
+                        color="#ffffff",
+                        expand=True,
+                        on_click=self.export_data_click,
+                    ),
+                ],
+            ),
+        )
+
+        import_card = ft.Container(
+            col={"xs": 12, "md": 6},
+            bgcolor=SURFACE,
+            border=ft.Border.all(1, BORDER_COLOR),
+            border_radius=12,
+            padding=18,
+            content=ft.Column(
+                spacing=10,
+                controls=[
+                    ft.Row(
+                        spacing=10,
+                        controls=[
+                            ft.Container(
+                                width=38,
+                                height=38,
+                                border_radius=10,
+                                bgcolor=SURFACE_ALT,
+                                alignment=ft.Alignment(0, 0),
+                                content=ft.Icon(ft.Icons.DOWNLOAD_ROUNDED, color=PRIMARY_LIGHT, size=20),
+                            ),
+                            ft.Column(
+                                spacing=2,
+                                expand=True,
+                                controls=[
+                                    ft.Text("Εισαγωγή Αντιγράφου", size=15, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                                    ft.Text("Επαναφορά από αρχείο JSON", size=11, color=TEXT_SECONDARY),
+                                ],
+                            ),
+                        ],
+                    ),
+                    ft.Text(
+                        "Επιλέξτε αρχείο backup για να επαναφέρετε τη λίστα φαρμάκων και το απόθεμα.",
+                        size=12,
+                        color=TEXT_SECONDARY,
+                    ),
+                    ft.Button(
+                        content="Εισαγωγή από Αρχείο (JSON)",
+                        icon=ft.Icons.FOLDER_OPEN_ROUNDED,
+                        bgcolor=SURFACE_ALT,
+                        color=TEXT_PRIMARY,
+                        expand=True,
+                        on_click=self.import_data_click,
+                    ),
+                ],
+            ),
+        )
+
+        return ft.Container(
+            padding=32 if is_desk else 14,
+            expand=True,
+            content=ft.Column(
+                scroll=ft.ScrollMode.AUTO,
+                spacing=16,
+                controls=[
+                    ft.Row(
+                        spacing=12,
+                        controls=[
+                            ft.Icon(ft.Icons.BACKUP_ROUNDED, size=32, color=PRIMARY_LIGHT),
+                            ft.Column(
+                                spacing=2,
+                                expand=True,
+                                controls=[
+                                    ft.Text("Διαχείριση Αντιγράφων Ασφαλείας", size=18 if is_desk else 16, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                                    ft.Text(
+                                        "Δημιουργήστε ή επαναφέρετε αντίγραφα ασφαλείας της βάσης δεδομένων σας.",
+                                        size=12,
+                                        color=TEXT_SECONDARY,
+                                    ),
+                                ],
+                            ),
+                        ],
+                    ),
+                    ft.ResponsiveRow(
+                        spacing=14,
+                        run_spacing=14,
+                        controls=[export_card, import_card],
                     ),
                 ],
             ),
         )
 
     async def export_data_click(self, e):
-        path = await self.file_picker.save_file(
-            dialog_title="Εξαγωγή Δεδομένων PharmaSave",
-            file_name="medications_backup.json",
-            allowed_extensions=["json"],
-        )
-        if not path:
-            return
         try:
             data = database.export_data()
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=4)
+            json_bytes = json.dumps(data, ensure_ascii=False, indent=4).encode("utf-8")
+            path = await self.file_picker.save_file(
+                dialog_title="Εξαγωγή Δεδομένων PharmaSave",
+                file_name=f"pharmasave_backup_{datetime.now().strftime('%Y%m%d')}.json",
+                allowed_extensions=["json"],
+                src_bytes=json_bytes,
+            )
+            if not path:
+                return
+            if not self.is_android() and not path.startswith("content://"):
+                with open(path, "wb") as f:
+                    f.write(json_bytes)
             self.show_success("Τα δεδομένα εξήχθησαν με επιτυχία.")
         except Exception as ex:
             self.show_error(f"Αποτυχία εξαγωγής: {ex}")
@@ -1641,13 +1746,13 @@ class MedicationApp:
             await self.url_launcher.launch_url("https://github.com/spyalekos")
 
         return ft.Container(
-            padding=28,
+            padding=28 if self.is_desktop() else 14,
             expand=True,
             content=ft.Column(
                 spacing=12,
                 scroll=ft.ScrollMode.AUTO,
                 controls=[
-                    ft.Text("Οδηγός Βοήθειας & Πληροφορίες", size=22, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT),
+                    ft.Text("Οδηγός Βοήθειας & Πληροφορίες", size=20 if self.is_desktop() else 18, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT),
                     ft.Divider(color=BORDER_COLOR),
                     ft.Text("Καλώς ορίσατε στο PharmaSave!", size=16, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
                     ft.Text(
@@ -1680,6 +1785,8 @@ class MedicationApp:
                     ft.Divider(color=BORDER_COLOR),
                     ft.Row(
                         spacing=12,
+                        wrap=True,
+                        run_spacing=8,
                         controls=[
                             ft.Text(f"Έκδοση v{__version__} • Copyright (C) 2026 SpyAlekos", size=12, color=TEXT_MUTED),
                             ft.OutlinedButton(
