@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import platform
@@ -11,6 +12,7 @@ from fpdf import FPDF
 
 import calculations
 import database
+import sync_service
 from version import __version__
 
 # Modern Emerald Green Theme (Dark & Light palettes)
@@ -1781,6 +1783,65 @@ class MedicationApp:
             ),
         )
 
+        qr_sync_card = ft.Container(
+            bgcolor=SURFACE,
+            border=ft.Border.all(1, PRIMARY_DARK),
+            border_radius=12,
+            padding=18,
+            content=ft.Column(
+                spacing=12,
+                controls=[
+                    ft.Row(
+                        spacing=10,
+                        controls=[
+                            ft.Container(
+                                width=38,
+                                height=38,
+                                border_radius=10,
+                                bgcolor=PRIMARY_BG,
+                                alignment=ft.Alignment(0, 0),
+                                content=ft.Icon(ft.Icons.QR_CODE_2_ROUNDED, color=PRIMARY_LIGHT, size=22),
+                            ),
+                            ft.Column(
+                                spacing=2,
+                                expand=True,
+                                controls=[
+                                    ft.Text("Συγχρονισμός με QR Code", size=15, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                                    ft.Text("Απευθείας μεταφορά φαρμάκων στο ίδιο Wi-Fi", size=11, color=PRIMARY_LIGHT),
+                                ],
+                            ),
+                        ],
+                    ),
+                    ft.Text(
+                        "Στείλτε όλα τα φάρμακά σας από τη μία συσκευή στην άλλη σκανάροντας ένα QR Code.",
+                        size=12,
+                        color=TEXT_SECONDARY,
+                    ),
+                    ft.Row(
+                        spacing=10,
+                        wrap=True,
+                        run_spacing=8,
+                        controls=[
+                            ft.Button(
+                                content="Αποστολή (Εμφάνιση QR)",
+                                icon=ft.Icons.QR_CODE_ROUNDED,
+                                bgcolor=PRIMARY_DARK,
+                                color="#ffffff",
+                                on_click=self.start_qr_send_dialog,
+                            ),
+                            ft.Button(
+                                content="Λήψη (Σάρωση QR)",
+                                icon=ft.Icons.QR_CODE_SCANNER_ROUNDED,
+                                bgcolor=SURFACE_ALT,
+                                color=TEXT_PRIMARY,
+                                on_click=self.start_qr_receive_dialog,
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        )
+
         return ft.Container(
             padding=32 if is_desk else 14,
             expand=True,
@@ -1796,9 +1857,9 @@ class MedicationApp:
                                 spacing=2,
                                 expand=True,
                                 controls=[
-                                    ft.Text("Διαχείριση Αντιγράφων Ασφαλείας", size=18 if is_desk else 16, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                                    ft.Text("Διαχείριση Αντιγράφων & Συγχρονισμός", size=18 if is_desk else 16, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
                                     ft.Text(
-                                        "Δημιουργήστε ή επαναφέρετε αντίγραφα ασφαλείας της βάσης δεδομένων σας.",
+                                        "Συγχρονίστε με QR Code ή δημιουργήστε αντίγραφα ασφαλείας JSON.",
                                         size=12,
                                         color=TEXT_SECONDARY,
                                     ),
@@ -1806,6 +1867,7 @@ class MedicationApp:
                             ),
                         ],
                     ),
+                    qr_sync_card,
                     ft.ResponsiveRow(
                         spacing=14,
                         run_spacing=14,
@@ -1814,6 +1876,138 @@ class MedicationApp:
                 ],
             ),
         )
+
+    def start_qr_send_dialog(self, e):
+        try:
+            server, url, qr_png = sync_service.start_sync_server()
+        except Exception as ex:
+            self.show_error(f"Αδυναμία εκκίνησης συγχρονισμού: {ex}")
+            return
+
+        def close_qr(ev):
+            try:
+                server.shutdown()
+                server.server_close()
+            except Exception:
+                pass
+            self.page.pop_dialog()
+
+        meds_count = len(database.get_all_medications())
+        dialog = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Αποστολή μέσω QR Code", weight=ft.FontWeight.BOLD),
+            bgcolor=SURFACE,
+            content=ft.Column(
+                tight=True,
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                spacing=10,
+                controls=[
+                    ft.Container(
+                        bgcolor="#ffffff",
+                        border_radius=12,
+                        padding=10,
+                        content=ft.Image(src=qr_png, width=210, height=210, gapless_playback=True),
+                    ),
+                    ft.Text(
+                        f"Έτοιμα {meds_count} φάρμακα για αποστολή.",
+                        size=12,
+                        weight=ft.FontWeight.BOLD,
+                        color=PRIMARY_LIGHT,
+                    ),
+                    ft.Text(
+                        "Ανοίξτε το PharmaSave στην άλλη συσκευή (στο ίδιο Wi-Fi) → I/O → «Λήψη (Σάρωση QR)».",
+                        size=11,
+                        color=TEXT_SECONDARY,
+                        text_align=ft.TextAlign.CENTER,
+                    ),
+                    ft.Text(url, size=10, color=TEXT_MUTED, selectable=True, text_align=ft.TextAlign.CENTER),
+                ],
+            ),
+            actions=[
+                ft.TextButton(content="Κλείσιμο", on_click=close_qr),
+            ],
+        )
+        self.page.show_dialog(dialog)
+
+    async def start_qr_receive_dialog(self, e):
+        if self.is_android():
+            try:
+                srv, port = sync_service.create_scan_bridge_socket()
+                await self.url_launcher.launch_url(f"pharmasave://scan?port={port}")
+                scanned = await asyncio.to_thread(sync_service.wait_for_scan_result, srv)
+                if scanned:
+                    await self._process_qr_sync_input(scanned)
+                    return
+            except Exception as ex:
+                self.show_warning(f"Η κάμερα δεν ανταποκρίθηκε ({ex}). Χρησιμοποιήστε σύνδεσμο.")
+
+        url_field = ft.TextField(
+            label="Σύνδεσμος συγχρονισμού (http://...)",
+            hint_text="π.χ. http://192.168.0.15:54321/sync?t=...",
+            border=ft.OutlineInputBorder(border_radius=8),
+            autofocus=True,
+        )
+
+        async def do_fetch(ev):
+            val = (url_field.value or "").strip()
+            if not val:
+                self.show_warning("Εισάγετε το σύνδεσμο συγχρονισμού.")
+                return
+            self.page.pop_dialog()
+            await self._process_qr_sync_input(val)
+
+        dialog = ft.AlertDialog(
+            title=ft.Text("Λήψη Δεδομένων Συγχρονισμού", weight=ft.FontWeight.BOLD),
+            bgcolor=SURFACE,
+            content=ft.Column(
+                tight=True,
+                spacing=10,
+                controls=[
+                    ft.Text(
+                        "Επικολλήστε τον σύνδεσμο από την οθόνη αποστολής της άλλης συσκευής:",
+                        size=12,
+                        color=TEXT_SECONDARY,
+                    ),
+                    url_field,
+                ],
+            ),
+            actions=[
+                ft.TextButton(content="Λήψη", on_click=do_fetch),
+                ft.TextButton(content="Ακύρωση", on_click=lambda ev: self.close_dialog()),
+            ],
+        )
+        self.page.show_dialog(dialog)
+
+    async def _process_qr_sync_input(self, raw_input: str):
+        try:
+            meds_list, inv_date = await asyncio.to_thread(sync_service.fetch_sync_payload, raw_input)
+        except Exception as ex:
+            self.show_error(f"Αποτυχία σύνδεσης/ανάγνωσης: {ex}")
+            return
+
+        def confirm_sync(ev):
+            try:
+                database.import_data(meds_list, inv_date)
+                self.page.pop_dialog()
+                self._render_current_tab()
+                self.show_success(f"Συγχρονίστηκαν {len(meds_list)} φάρμακα!")
+            except Exception as ex:
+                self.show_error(f"Σφάλμα εισαγωγής: {ex}")
+
+        confirm_dialog = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Επιβεβαίωση Συγχρονισμού", weight=ft.FontWeight.BOLD),
+            bgcolor=SURFACE,
+            content=ft.Text(
+                f"Βρέθηκαν {len(meds_list)} φάρμακα (ημερομηνία {inv_date}).\n"
+                "Θα αντικατασταθούν τα τρέχοντα δεδομένα αυτής της συσκευής. Συνέχεια;"
+            ),
+            actions=[
+                ft.TextButton(content="Ναι, Συγχρονισμός", on_click=confirm_sync),
+                ft.TextButton(content="Ακύρωση", on_click=lambda ev: self.close_dialog()),
+            ],
+        )
+        self.page.show_dialog(confirm_dialog)
 
     async def export_data_click(self, e):
         try:

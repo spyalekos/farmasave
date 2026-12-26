@@ -33,7 +33,7 @@ for FILE in pyproject.toml uv.lock README.md; do
     fi
 done
 
-for PYFILE in src/main.py src/gui_flet.py src/database.py src/calculations.py src/models.py src/version.py; do
+for PYFILE in src/main.py src/gui_flet.py src/database.py src/calculations.py src/models.py src/version.py src/sync_service.py; do
     if [ -f "$PYFILE" ]; then
         cp -p "$PYFILE" "$ANDROID_STAGE/src/"
     fi
@@ -88,6 +88,9 @@ sys.argv = [
     "--build-version", "'"$VERSION"'",
     "--build-number", "'"$BUILD_NUMBER"'",
     "--android-adaptive-icon-background", "#080f0c",
+    "--android-permissions", "android.permission.INTERNET=true", "android.permission.CAMERA=true",
+    "--deep-linking-scheme", "pharmasave",
+    "--deep-linking-host", "scan",
     "--yes",
 ]
 try:
@@ -141,10 +144,94 @@ s = open(p, "r", encoding="utf-8").read()
 if "isMinifyEnabled = false" not in s:
     if "buildTypes {" in s and "release {" in s:
         s = s.replace("release {", "release {\n            isMinifyEnabled = false\n            isShrinkResources = false", 1)
+if "zxing-android-embedded" not in s:
+    if "dependencies {" in s:
+        s = s.replace("dependencies {", "dependencies {\n    implementation(\"com.journeyapps:zxing-android-embedded:4.3.0\")", 1)
+    else:
+        s += "\ndependencies {\n    implementation(\"com.journeyapps:zxing-android-embedded:4.3.0\")\n}\n"
 if "DuplicatesStrategy.EXCLUDE" not in s:
     s += "\ntasks.withType<Copy>().configureEach {\n    duplicatesStrategy = DuplicatesStrategy.EXCLUDE\n}\n"
 open(p, "w", encoding="utf-8").write(s)
 '
+fi
+
+MANIFEST_XML="$ANDROID_STAGE/build/flutter/android/app/src/main/AndroidManifest.xml"
+if [ -f "$MANIFEST_XML" ]; then
+    uv run python -c '
+p = "'"$MANIFEST_XML"'"
+s = open(p, "r", encoding="utf-8").read()
+if "usesCleartextTraffic" not in s:
+    s = s.replace("<application", "<application\n        android:usesCleartextTraffic=\"true\"", 1)
+open(p, "w", encoding="utf-8").write(s)
+'
+fi
+
+MAIN_KT="$ANDROID_STAGE/build/flutter/android/app/src/main/kotlin/gr/spyalekos/farmasave/MainActivity.kt"
+if [ -f "$MAIN_KT" ]; then
+    cat << 'EOF' > "$MAIN_KT"
+package gr.spyalekos.farmasave
+
+import android.content.Intent
+import android.os.Bundle
+import com.journeyapps.barcodescanner.CaptureActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
+import java.io.OutputStreamWriter
+import java.net.Socket
+
+class MainActivity : FlutterFragmentActivity() {
+    companion object {
+        private const val SCAN_REQ_CODE = 49374
+    }
+
+    private var pendingPort: Int? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleScanIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleScanIntent(intent)
+    }
+
+    private fun handleScanIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme == "pharmasave" && data.host == "scan") {
+            val port = data.getQueryParameter("port")?.toIntOrNull() ?: return
+            pendingPort = port
+            val scanIntent = Intent(this, CaptureActivity::class.java)
+            @Suppress("DEPRECATION")
+            startActivityForResult(scanIntent, SCAN_REQ_CODE)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == SCAN_REQ_CODE) {
+            val port = pendingPort ?: return
+            pendingPort = null
+            val resultText = if (resultCode == RESULT_OK) {
+                data?.getStringExtra("SCAN_RESULT") ?: ""
+            } else {
+                ""
+            }
+            Thread {
+                try {
+                    Socket("127.0.0.1", port).use { sock ->
+                        val writer = OutputStreamWriter(sock.getOutputStream(), Charsets.UTF_8)
+                        writer.write(resultText + "\n")
+                        writer.flush()
+                    }
+                } catch (_: Exception) {
+                }
+            }.start()
+        }
+    }
+}
+EOF
 fi
 
 GRADLE_PROPS="$ANDROID_STAGE/build/flutter/android/gradle.properties"
