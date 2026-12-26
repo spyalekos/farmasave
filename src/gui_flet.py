@@ -1509,9 +1509,12 @@ class MedicationApp:
                         padding=ft.Padding.symmetric(horizontal=14, vertical=10),
                         content=ft.Row(
                             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            spacing=10,
                             controls=[
                                 ft.Column(
                                     spacing=2,
+                                    expand=True,
                                     controls=[
                                         ft.Text(name, size=14, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
                                         ft.Text(
@@ -1525,12 +1528,13 @@ class MedicationApp:
                                     bgcolor=bg,
                                     border=ft.Border.all(1, color),
                                     border_radius=8,
-                                    padding=ft.Padding.symmetric(horizontal=10, vertical=5),
+                                    padding=ft.Padding.symmetric(horizontal=8, vertical=5),
                                     content=ft.Text(
-                                        f"{dep_date.strftime('%d/%m/%Y')} ({days:.0f} ημ.)",
-                                        size=12,
+                                        f"{dep_date.strftime('%d/%m/%Y')}\n({days:.0f} ημ.)" if not self.is_desktop() else f"{dep_date.strftime('%d/%m/%Y')} ({days:.0f} ημ.)",
+                                        size=11 if not self.is_desktop() else 12,
                                         weight=ft.FontWeight.BOLD,
                                         color=color,
+                                        text_align=ft.TextAlign.CENTER,
                                     ),
                                 ),
                             ],
@@ -1878,8 +1882,25 @@ class MedicationApp:
         )
 
     def start_qr_send_dialog(self, e):
+        meds_count = len(database.get_all_medications())
+        status_lbl = ft.Text(
+            f"Έτοιμα {meds_count} φάρμακα για αμφίπλευρο συγχρονισμό.",
+            size=12,
+            weight=ft.FontWeight.BOLD,
+            color=PRIMARY_LIGHT,
+            text_align=ft.TextAlign.CENTER,
+        )
+
+        def on_peer_sync(added: int, updated: int, kept: int):
+            async def _refresh():
+                status_lbl.value = f"Συγχρονίστηκε αμφίπλευρα! (+{added} νέα, ~{updated} ενημερώθηκαν)"
+                self._render_current_tab()
+                self.page.update()
+
+            self.page.run_task(_refresh)
+
         try:
-            server, url, qr_png = sync_service.start_sync_server()
+            server, url, qr_png = sync_service.start_sync_server(on_peer_sync=on_peer_sync)
         except Exception as ex:
             self.show_error(f"Αδυναμία εκκίνησης συγχρονισμού: {ex}")
             return
@@ -1892,10 +1913,9 @@ class MedicationApp:
                 pass
             self.page.pop_dialog()
 
-        meds_count = len(database.get_all_medications())
         dialog = ft.AlertDialog(
             modal=True,
-            title=ft.Text("Αποστολή μέσω QR Code", weight=ft.FontWeight.BOLD),
+            title=ft.Text("Αμφίπλευρος Συγχρονισμός QR", weight=ft.FontWeight.BOLD),
             bgcolor=SURFACE,
             content=ft.Column(
                 tight=True,
@@ -1908,12 +1928,7 @@ class MedicationApp:
                         padding=10,
                         content=ft.Image(src=qr_png, width=210, height=210, gapless_playback=True),
                     ),
-                    ft.Text(
-                        f"Έτοιμα {meds_count} φάρμακα για αποστολή.",
-                        size=12,
-                        weight=ft.FontWeight.BOLD,
-                        color=PRIMARY_LIGHT,
-                    ),
+                    status_lbl,
                     ft.Text(
                         "Ανοίξτε το PharmaSave στην άλλη συσκευή (στο ίδιο Wi-Fi) → I/O → «Λήψη (Σάρωση QR)».",
                         size=11,
@@ -1985,25 +2000,46 @@ class MedicationApp:
             self.show_error(f"Αποτυχία σύνδεσης/ανάγνωσης: {ex}")
             return
 
-        def confirm_sync(ev):
+        is_http = (raw_input or "").strip().startswith("http")
+
+        async def do_two_way_merge(ev):
+            try:
+                added, updated, kept = database.merge_data(meds_list, inv_date)
+                peer_msg = ""
+                if is_http:
+                    try:
+                        res = await asyncio.to_thread(sync_service.push_sync_payload, raw_input.strip())
+                        if res.get("ok"):
+                            peer_msg = f" | Αποστολή πίσω: +{res.get('added', 0)} νέα, ~{res.get('updated', 0)} ενημ."
+                    except Exception:
+                        pass
+                self.page.pop_dialog()
+                self._render_current_tab()
+                self.show_success(f"Αμφίπλευρος συγχρονισμός: +{added} νέα, ~{updated} ενημ.{peer_msg}")
+            except Exception as ex:
+                self.show_error(f"Σφάλμα συγχρονισμού: {ex}")
+
+        def do_overwrite(ev):
             try:
                 database.import_data(meds_list, inv_date)
                 self.page.pop_dialog()
                 self._render_current_tab()
-                self.show_success(f"Συγχρονίστηκαν {len(meds_list)} φάρμακα!")
+                self.show_success(f"Αντικαταστάθηκαν με {len(meds_list)} φάρμακα.")
             except Exception as ex:
                 self.show_error(f"Σφάλμα εισαγωγής: {ex}")
 
         confirm_dialog = ft.AlertDialog(
             modal=True,
-            title=ft.Text("Επιβεβαίωση Συγχρονισμού", weight=ft.FontWeight.BOLD),
+            title=ft.Text("Αμφίπλευρος Συγχρονισμός", weight=ft.FontWeight.BOLD),
             bgcolor=SURFACE,
             content=ft.Text(
-                f"Βρέθηκαν {len(meds_list)} φάρμακα (ημερομηνία {inv_date}).\n"
-                "Θα αντικατασταθούν τα τρέχοντα δεδομένα αυτής της συσκευής. Συνέχεια;"
+                f"Βρέθηκαν {len(meds_list)} φάρμακα στην άλλη συσκευή.\n\n"
+                "• «Συγχώνευση (Αμφίπλευρα)»: Ενώνει τα φάρμακα και των 2 συσκευών κρατώντας τα πιο πρόσφατα.\n"
+                "• «Αντικατάσταση όλων»: Διαγράφει τα τοπικά και κρατά μόνο της άλλης συσκευής."
             ),
             actions=[
-                ft.TextButton(content="Ναι, Συγχρονισμός", on_click=confirm_sync),
+                ft.TextButton(content="Συγχώνευση (Αμφίπλευρα)", on_click=do_two_way_merge),
+                ft.TextButton(content="Αντικατάσταση όλων", style=ft.ButtonStyle(color=AMBER), on_click=do_overwrite),
                 ft.TextButton(content="Ακύρωση", on_click=lambda ev: self.close_dialog()),
             ],
         )

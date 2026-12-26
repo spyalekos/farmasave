@@ -69,7 +69,8 @@ def create_tables():
             pieces_per_box INTEGER NOT NULL,
             current_boxes INTEGER NOT NULL DEFAULT 0,
             current_pieces REAL NOT NULL DEFAULT 0,
-            inventory_date TEXT
+            inventory_date TEXT,
+            updated_at TEXT
         )"""
     )
 
@@ -77,6 +78,13 @@ def create_tables():
     med_cols = [col[1] for col in c.fetchall()]
     if "inventory_date" not in med_cols:
         c.execute("ALTER TABLE medications ADD COLUMN inventory_date TEXT")
+    if "updated_at" not in med_cols:
+        c.execute("ALTER TABLE medications ADD COLUMN updated_at TEXT")
+    c.execute(
+        """UPDATE medications
+           SET updated_at = COALESCE(NULLIF(inventory_date, ''), '1970-01-01') || ' 00:00:00'
+           WHERE updated_at IS NULL OR updated_at = ''"""
+    )
 
     c.execute(
         """CREATE TABLE IF NOT EXISTS dosages (
@@ -166,11 +174,12 @@ def add_medication(
     conn = sqlite3.connect(DB_NAME)
     c = conn.cursor()
     inv_date = datetime.now().strftime("%Y-%m-%d")
+    now_ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     c.execute(
         """INSERT INTO medications
-           (name, type, pieces_per_box, current_boxes, current_pieces, inventory_date)
-           VALUES (?, ?, ?, ?, ?, ?)""",
-        (name, med_type, int(pieces_per_box), int(current_boxes), float(current_pieces), inv_date),
+           (name, type, pieces_per_box, current_boxes, current_pieces, inventory_date, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (name, med_type, int(pieces_per_box), int(current_boxes), float(current_pieces), inv_date, now_ts),
     )
     med_id = c.lastrowid
     c.execute(
@@ -238,11 +247,12 @@ def update_medication(
     conn = sqlite3.connect(DB_NAME)
     c = conn.cursor()
     inv_date = datetime.now().strftime("%Y-%m-%d")
+    now_ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     c.execute(
         """UPDATE medications
-           SET name=?, type=?, pieces_per_box=?, current_boxes=?, current_pieces=?, inventory_date=?
+           SET name=?, type=?, pieces_per_box=?, current_boxes=?, current_pieces=?, inventory_date=?, updated_at=?
            WHERE id=?""",
-        (name, med_type, int(pieces_per_box), int(current_boxes), float(current_pieces), inv_date, med_id),
+        (name, med_type, int(pieces_per_box), int(current_boxes), float(current_pieces), inv_date, now_ts, med_id),
     )
 
     c.execute("SELECT id FROM dosages WHERE med_id = ?", (med_id,))
@@ -295,9 +305,10 @@ def update_stock(med_id: int, boxes: int, pieces: float):
     conn = sqlite3.connect(DB_NAME)
     c = conn.cursor()
     inv_date = datetime.now().strftime("%Y-%m-%d")
+    now_ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     c.execute(
-        "UPDATE medications SET current_boxes = ?, current_pieces = ?, inventory_date = ? WHERE id = ?",
-        (int(boxes), float(pieces), inv_date, med_id),
+        "UPDATE medications SET current_boxes = ?, current_pieces = ?, inventory_date = ?, updated_at = ? WHERE id = ?",
+        (int(boxes), float(pieces), inv_date, now_ts, med_id),
     )
     conn.commit()
     conn.close()
@@ -314,7 +325,9 @@ def export_data():
                COALESCE(d.schedule_times, 'Πρωί'),
                COALESCE(d.frequency_type, 'daily'),
                COALESCE(d.frequency_value, '1'),
-               COALESCE(d.meal_relation, 'Οποτεδήποτε')
+               COALESCE(d.meal_relation, 'Οποτεδήποτε'),
+               m.inventory_date,
+               m.updated_at
         FROM medications m
         LEFT JOIN dosages d ON m.id = d.med_id
         """
@@ -337,9 +350,112 @@ def export_data():
                 "frequency_type": row[8],
                 "frequency_value": row[9],
                 "meal_relation": row[10],
+                "inventory_date": row[11],
+                "updated_at": row[12],
             }
         )
     return data
+
+
+def merge_data(data_list: list[dict], fallback_inv_date: str | None = None) -> tuple[int, int, int]:
+    """Bidirectional smart merge by medication name (newest updated_at wins; local-only meds preserved).
+    Returns (added_count, updated_count, kept_count).
+    """
+    if not fallback_inv_date:
+        fallback_inv_date = datetime.now().strftime("%Y-%m-%d")
+
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    c.execute("SELECT id, name, updated_at, inventory_date FROM medications")
+    existing = {}
+    for mid, mname, mupd, minv in c.fetchall():
+        key = (mname or "").strip().lower()
+        existing[key] = (mid, mupd or (f"{minv or '1970-01-01'} 00:00:00"))
+
+    added = 0
+    updated = 0
+    kept = 0
+
+    for item in data_list:
+        name = (item.get("name") or "").strip()
+        if not name:
+            continue
+        key = name.lower()
+        dose_amt = item.get("dose_amount", item.get("dosage_per_day", 0))
+        sched_times = item.get("schedule_times", "Πρωί")
+        freq_type = item.get("frequency_type", "daily")
+        freq_val = str(item.get("frequency_value", "1"))
+        meal_rel = item.get("meal_relation", "Οποτεδήποτε")
+        dosage_day = item.get(
+            "dosage_per_day",
+            _compute_daily_equivalent(dose_amt, sched_times, freq_type, freq_val),
+        )
+        inv_date = item.get("inventory_date") or fallback_inv_date
+        remote_upd = item.get("updated_at") or f"{inv_date} 00:00:00"
+
+        if key not in existing:
+            c.execute(
+                """INSERT INTO medications
+                   (name, type, pieces_per_box, current_boxes, current_pieces, inventory_date, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    name,
+                    item.get("type", "Δισκίο"),
+                    int(item.get("pieces_per_box", 0)),
+                    int(item.get("current_boxes", 0)),
+                    float(item.get("current_pieces", 0)),
+                    inv_date,
+                    remote_upd,
+                ),
+            )
+            med_id = c.lastrowid
+            c.execute(
+                """INSERT INTO dosages
+                   (med_id, dosage_per_day, dose_amount, schedule_times, frequency_type, frequency_value, meal_relation)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (med_id, float(dosage_day), float(dose_amt), sched_times, freq_type, freq_val, meal_rel),
+            )
+            added += 1
+        else:
+            med_id, local_upd = existing[key]
+            if remote_upd > local_upd:
+                c.execute(
+                    """UPDATE medications
+                       SET type=?, pieces_per_box=?, current_boxes=?, current_pieces=?, inventory_date=?, updated_at=?
+                       WHERE id=?""",
+                    (
+                        item.get("type", "Δισκίο"),
+                        int(item.get("pieces_per_box", 0)),
+                        int(item.get("current_boxes", 0)),
+                        float(item.get("current_pieces", 0)),
+                        inv_date,
+                        remote_upd,
+                        med_id,
+                    ),
+                )
+                c.execute("SELECT id FROM dosages WHERE med_id = ?", (med_id,))
+                if c.fetchone():
+                    c.execute(
+                        """UPDATE dosages
+                           SET dosage_per_day=?, dose_amount=?, schedule_times=?,
+                               frequency_type=?, frequency_value=?, meal_relation=?
+                           WHERE med_id=?""",
+                        (float(dosage_day), float(dose_amt), sched_times, freq_type, freq_val, meal_rel, med_id),
+                    )
+                else:
+                    c.execute(
+                        """INSERT INTO dosages
+                           (med_id, dosage_per_day, dose_amount, schedule_times, frequency_type, frequency_value, meal_relation)
+                           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                        (med_id, float(dosage_day), float(dose_amt), sched_times, freq_type, freq_val, meal_rel),
+                    )
+                updated += 1
+            else:
+                kept += 1
+
+    conn.commit()
+    conn.close()
+    return added, updated, kept
 
 
 def import_data(data_list, inventory_date: str):
