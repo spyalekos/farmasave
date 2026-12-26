@@ -1,6 +1,6 @@
 [project]
 name = "farmasave"
-version = "2.1.5"
+version = "2.1.6"
 description = "PharmaSave - Διαχειριστής Φαρμάκων"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -24,8 +24,8 @@ org = "gr.spyalekos"
 product = "farmasave"
 company = "SpyAlekos"
 copyright = "Copyright (C) 2026 SpyAlekos"
-version = "2.1.5"
-build_number = "5"
+version = "2.1.6"
+build_number = "6"
 
 [tool.flet.app]
 path = "src"

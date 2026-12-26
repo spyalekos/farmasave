@@ -113,7 +113,13 @@ class MedicationApp:
             self.page.window.height = 780
         self.page.theme_mode = ft.ThemeMode.DARK
         self.page.bgcolor = BG_DARK
-        self.page.theme = ft.Theme(color_scheme_seed=PRIMARY)
+        self.page.theme = ft.Theme(
+            color_scheme_seed=PRIMARY,
+            navigation_bar_theme=ft.NavigationBarTheme(
+                height=64,
+                label_text_style=ft.TextStyle(size=10, weight=ft.FontWeight.W_500),
+            ),
+        )
         self.page.padding = 0
 
         database.create_tables()
@@ -192,17 +198,29 @@ class MedicationApp:
                             ),
                         ],
                     ),
-                    ft.Button(
-                        content=ft.Row(
-                            spacing=4,
-                            tight=True,
-                            controls=[
-                                ft.Icon(ft.Icons.ADD_ROUNDED, size=18, color="#ffffff"),
-                                ft.Text("Νέο Φάρμακο" if is_desk else "Νέο", weight=ft.FontWeight.BOLD, color="#ffffff", size=13),
-                            ],
-                        ),
-                        bgcolor=PRIMARY_DARK,
-                        on_click=self.add_medication,
+                    ft.Row(
+                        spacing=6,
+                        controls=[
+                            ft.IconButton(
+                                icon=ft.Icons.HELP_OUTLINE_ROUNDED,
+                                icon_color=TEXT_SECONDARY,
+                                tooltip="Βοήθεια",
+                                visible=not is_desk,
+                                on_click=self._open_help_mobile,
+                            ),
+                            ft.Button(
+                                content=ft.Row(
+                                    spacing=4,
+                                    tight=True,
+                                    controls=[
+                                        ft.Icon(ft.Icons.ADD_ROUNDED, size=18, color="#ffffff"),
+                                        ft.Text("Νέο Φάρμακο" if is_desk else "Νέο", weight=ft.FontWeight.BOLD, color="#ffffff", size=13),
+                                    ],
+                                ),
+                                bgcolor=PRIMARY_DARK,
+                                on_click=self.add_medication,
+                            ),
+                        ],
                     ),
                 ],
             ),
@@ -286,13 +304,17 @@ class MedicationApp:
                     ft.NavigationBarDestination(icon=ft.Icons.TIMELINE_OUTLINED, selected_icon=ft.Icons.TIMELINE_ROUNDED, label="Εξάντληση"),
                     ft.NavigationBarDestination(icon=ft.Icons.INVENTORY_2_OUTLINED, selected_icon=ft.Icons.INVENTORY_2_ROUNDED, label="Απόθεμα"),
                     ft.NavigationBarDestination(icon=ft.Icons.IMPORT_EXPORT_OUTLINED, selected_icon=ft.Icons.IMPORT_EXPORT_ROUNDED, label="I/O"),
-                    ft.NavigationBarDestination(icon=ft.Icons.HELP_OUTLINE_ROUNDED, selected_icon=ft.Icons.HELP_ROUNDED, label="Βοήθεια"),
                 ],
             )
-            root = ft.Column(
+            root = ft.SafeArea(
                 expand=True,
-                spacing=0,
-                controls=[header, self.content],
+                avoid_intrusions_top=True,
+                avoid_intrusions_bottom=True,
+                content=ft.Column(
+                    expand=True,
+                    spacing=0,
+                    controls=[header, self.content],
+                ),
             )
             self.page.add(root)
         self.page.update()
@@ -300,6 +322,10 @@ class MedicationApp:
     def nav_changed(self, e):
         idx = e.control.selected_index
         self.current_nav_index = idx
+        self._render_current_tab()
+
+    def _open_help_mobile(self, e):
+        self.current_nav_index = 5
         self._render_current_tab()
 
     def _render_current_tab(self):
