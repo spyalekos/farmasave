@@ -13,7 +13,7 @@ import calculations
 import database
 from version import __version__
 
-# Modern Emerald Green & Dark Slate Theme (inspired by SpyRun)
+# Modern Emerald Green Theme (Dark & Light palettes)
 BG_DARK = "#080f0c"
 SURFACE = "#0f1c17"
 SURFACE_ALT = "#162922"
@@ -30,6 +30,47 @@ AMBER = "#f59e0b"
 AMBER_BG = "#2e220a"
 RED = "#ef4444"
 RED_BG = "#2e1014"
+
+
+def apply_palette(dark: bool):
+    global BG_DARK, SURFACE, SURFACE_ALT, SURFACE_HOVER, BORDER_COLOR
+    global PRIMARY, PRIMARY_DARK, PRIMARY_LIGHT, PRIMARY_BG
+    global TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED
+    global AMBER, AMBER_BG, RED, RED_BG
+    if dark:
+        BG_DARK = "#080f0c"
+        SURFACE = "#0f1c17"
+        SURFACE_ALT = "#162922"
+        SURFACE_HOVER = "#1d352c"
+        BORDER_COLOR = "#214034"
+        PRIMARY = "#10b981"
+        PRIMARY_DARK = "#059669"
+        PRIMARY_LIGHT = "#34d399"
+        PRIMARY_BG = "#0d2e22"
+        TEXT_PRIMARY = "#f8fafc"
+        TEXT_SECONDARY = "#94a3b8"
+        TEXT_MUTED = "#64748b"
+        AMBER = "#f59e0b"
+        AMBER_BG = "#2e220a"
+        RED = "#ef4444"
+        RED_BG = "#2e1014"
+    else:
+        BG_DARK = "#f1f7f4"
+        SURFACE = "#ffffff"
+        SURFACE_ALT = "#e6f2ec"
+        SURFACE_HOVER = "#d7ebe1"
+        BORDER_COLOR = "#c2dfd0"
+        PRIMARY = "#059669"
+        PRIMARY_DARK = "#047857"
+        PRIMARY_LIGHT = "#059669"
+        PRIMARY_BG = "#d1fae5"
+        TEXT_PRIMARY = "#0f172a"
+        TEXT_SECONDARY = "#475569"
+        TEXT_MUTED = "#64748b"
+        AMBER = "#b45309"
+        AMBER_BG = "#fef3c7"
+        RED = "#dc2626"
+        RED_BG = "#fee2e2"
 
 GREEK_MONTHS = [
     "",
@@ -111,7 +152,12 @@ class MedicationApp:
         if self.is_desktop():
             self.page.window.width = 1280
             self.page.window.height = 780
-        self.page.theme_mode = ft.ThemeMode.DARK
+        database.create_tables()
+        saved_theme = database.get_setting("theme_mode", "dark")
+        self.is_dark_mode = saved_theme != "light"
+        apply_palette(self.is_dark_mode)
+
+        self.page.theme_mode = ft.ThemeMode.DARK if self.is_dark_mode else ft.ThemeMode.LIGHT
         self.page.bgcolor = BG_DARK
         self.page.theme = ft.Theme(
             color_scheme_seed=PRIMARY,
@@ -121,8 +167,6 @@ class MedicationApp:
             ),
         )
         self.page.padding = 0
-
-        database.create_tables()
 
         self.file_picker = ft.FilePicker()
         self.url_launcher = ft.UrlLauncher()
@@ -199,8 +243,14 @@ class MedicationApp:
                         ],
                     ),
                     ft.Row(
-                        spacing=6,
+                        spacing=4,
                         controls=[
+                            ft.IconButton(
+                                icon=ft.Icons.LIGHT_MODE_ROUNDED if self.is_dark_mode else ft.Icons.DARK_MODE_ROUNDED,
+                                icon_color=PRIMARY_LIGHT,
+                                tooltip="Ανοιχτό θέμα" if self.is_dark_mode else "Σκούρο θέμα",
+                                on_click=self.toggle_theme,
+                            ),
                             ft.IconButton(
                                 icon=ft.Icons.HELP_OUTLINE_ROUNDED,
                                 icon_color=TEXT_SECONDARY,
@@ -227,7 +277,7 @@ class MedicationApp:
         )
 
         self.nav_rail = ft.NavigationRail(
-            selected_index=0,
+            selected_index=self.current_nav_index if self.current_nav_index < 6 else 0,
             label_type=ft.NavigationRailLabelType.ALL,
             bgcolor=SURFACE,
             indicator_color=PRIMARY_BG,
@@ -294,7 +344,7 @@ class MedicationApp:
             self.page.window.visible = True
         else:
             self.page.navigation_bar = ft.NavigationBar(
-                selected_index=0,
+                selected_index=self.current_nav_index if self.current_nav_index < 5 else 0,
                 bgcolor=SURFACE,
                 indicator_color=PRIMARY_BG,
                 on_change=self.nav_changed,
@@ -326,6 +376,23 @@ class MedicationApp:
 
     def _open_help_mobile(self, e):
         self.current_nav_index = 5
+        self._render_current_tab()
+
+    def toggle_theme(self, e):
+        self.is_dark_mode = not self.is_dark_mode
+        database.set_setting("theme_mode", "dark" if self.is_dark_mode else "light")
+        apply_palette(self.is_dark_mode)
+        self.page.theme_mode = ft.ThemeMode.DARK if self.is_dark_mode else ft.ThemeMode.LIGHT
+        self.page.bgcolor = BG_DARK
+        self.page.theme = ft.Theme(
+            color_scheme_seed=PRIMARY,
+            navigation_bar_theme=ft.NavigationBarTheme(
+                height=64,
+                label_text_style=ft.TextStyle(size=10, weight=ft.FontWeight.W_500),
+            ),
+        )
+        self.page.controls.clear()
+        self.build()
         self._render_current_tab()
 
     def _render_current_tab(self):
@@ -2014,11 +2081,12 @@ class MedicationApp:
 def main(page: ft.Page):
     os.environ.pop("FLET_HIDE_WINDOW_ON_START", None)
     MedicationApp(page)
-    try:
-        import pyi_splash
-        pyi_splash.close()
-    except ImportError:
-        pass
+    if sys.platform == "win32":
+        try:
+            import pyi_splash
+            pyi_splash.close()
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":
