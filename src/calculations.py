@@ -3,6 +3,12 @@ import database
 
 WEEKDAY_NAMES_SHORT = ["Δευ", "Τρί", "Τετ", "Πέμ", "Παρ", "Σάβ", "Κυρ"]
 TIME_SLOTS_ORDER = ["Πρωί", "Μεσημέρι", "Απόγευμα", "Βράδυ", "Πριν τον ύπνο"]
+MEAL_ORDER = {
+    "Με άδειο στομάχι": 0,
+    "Πριν το φαγητό": 1,
+    "Οποτεδήποτε": 2,
+    "Μετά το φαγητό": 3,
+}
 
 
 def format_qty(value: float) -> str:
@@ -250,6 +256,8 @@ def generate_month_calendar_data(year: int, month: int) -> dict[date, list[dict]
         d = sim_start + timedelta(days=offset)
         for state in med_states:
             info = state["info"]
+            if d < info["inv_date"]:
+                continue
             if info["per_day_when_taken"] <= 0 or state["stock"] <= 1e-6:
                 continue
             if is_scheduled_on_date(d, info["inv_date"], info["frequency_type"], info["frequency_value"]):

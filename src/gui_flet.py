@@ -913,79 +913,140 @@ class MedicationApp:
                     meal_relation=meal_rel,
                 )
 
-            self.page.pop_dialog()
-            self.load_medications()
+            self._render_current_tab()
             self.show_success(f"Αποθηκεύτηκε το «{name}».")
 
-        actions = [
-            ft.TextButton(content="Αποθήκευση", on_click=save_medication),
-            ft.TextButton(content="Ακύρωση", on_click=lambda e: self.close_dialog()),
+        def cancel_form(e):
+            self._render_current_tab()
+
+        header_actions = [
+            ft.Button(
+                content=ft.Row(
+                    spacing=4,
+                    tight=True,
+                    controls=[
+                        ft.Icon(ft.Icons.SAVE_ROUNDED, size=16, color="#ffffff"),
+                        ft.Text("Αποθήκευση", weight=ft.FontWeight.BOLD, color="#ffffff", size=12),
+                    ],
+                ),
+                bgcolor=PRIMARY_DARK,
+                on_click=save_medication,
+            ),
         ]
         if is_edit:
-            actions.insert(
-                1,
-                ft.TextButton(
-                    content="Διαγραφή",
-                    style=ft.ButtonStyle(color=RED),
+            header_actions.insert(
+                0,
+                ft.IconButton(
+                    icon=ft.Icons.DELETE_OUTLINE_ROUNDED,
+                    icon_color=RED,
+                    tooltip="Διαγραφή",
                     on_click=lambda e: self.delete_medication_from_dialog(med_info["id"]),
                 ),
             )
 
-        dialog = ft.AlertDialog(
-            title=ft.Text(title, weight=ft.FontWeight.BOLD),
-            bgcolor=SURFACE,
-            content=ft.Container(
-                width=500 if self.is_desktop() else None,
-                content=ft.Column(
-                    tight=True,
-                    spacing=10,
-                    scroll=ft.ScrollMode.AUTO,
+        is_desk = self.is_desktop()
+        form_body = ft.Column(
+            spacing=12,
+            scroll=ft.ScrollMode.AUTO,
+            expand=True,
+            controls=[
+                name_field,
+                type_field,
+                ft.Row(spacing=10, wrap=True, controls=[ppb_field, boxes_field, pieces_field]),
+                ft.Divider(color=BORDER_COLOR),
+                ft.Text("Δοσολογία & Ποσότητα κάθε φορά", size=13, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT),
+                ft.Row(
+                    spacing=8,
+                    wrap=True,
                     controls=[
-                        name_field,
-                        type_field,
-                        ft.Row(spacing=10, wrap=True, controls=[ppb_field, boxes_field, pieces_field]),
-                        ft.Divider(color=BORDER_COLOR),
-                        ft.Text("Δοσολογία & Ποσότητα κάθε φορά", size=13, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT),
-                        ft.Row(
-                            spacing=8,
-                            wrap=True,
-                            controls=[
-                                dose_field,
-                                make_dose_chip("½", 0.5),
-                                make_dose_chip("1", 1.0),
-                                make_dose_chip("1½", 1.5),
-                                make_dose_chip("2", 2.0),
-                            ],
-                        ),
-                        ft.Text("Πότε (Ώρες λήψης)", size=12, weight=ft.FontWeight.BOLD, color=TEXT_SECONDARY),
-                        ft.Row(spacing=6, wrap=True, controls=list(time_chips.values())),
-                        ft.Row(spacing=10, wrap=True, controls=[freq_dropdown, every_n_field]),
-                        weekdays_row,
-                        meal_dropdown,
-                        ft.Container(
-                            bgcolor=PRIMARY_BG,
-                            border=ft.Border.all(1, PRIMARY_DARK),
-                            border_radius=8,
-                            padding=ft.Padding.symmetric(horizontal=10, vertical=8),
-                            content=preview_text,
-                        ),
+                        dose_field,
+                        make_dose_chip("½", 0.5),
+                        make_dose_chip("1", 1.0),
+                        make_dose_chip("1½", 1.5),
+                        make_dose_chip("2", 2.0),
                     ],
                 ),
-            ),
-            actions=actions,
+                ft.Text("Πότε (Ώρες λήψης)", size=12, weight=ft.FontWeight.BOLD, color=TEXT_SECONDARY),
+                ft.Row(spacing=6, wrap=True, controls=list(time_chips.values())),
+                ft.Row(spacing=10, wrap=True, controls=[freq_dropdown, every_n_field]),
+                weekdays_row,
+                meal_dropdown,
+                ft.Container(
+                    bgcolor=PRIMARY_BG,
+                    border=ft.Border.all(1, PRIMARY_DARK),
+                    border_radius=8,
+                    padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+                    content=preview_text,
+                ),
+                ft.Container(height=12),
+            ],
         )
-        self.page.show_dialog(dialog)
+
+        full_screen_editor = ft.Container(
+            expand=True,
+            bgcolor=BG_DARK,
+            padding=18 if is_desk else 12,
+            content=ft.Column(
+                expand=True,
+                spacing=12,
+                controls=[
+                    ft.Container(
+                        bgcolor=SURFACE,
+                        border=ft.Border.all(1, BORDER_COLOR),
+                        border_radius=12,
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+                        content=ft.Row(
+                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                            controls=[
+                                ft.Row(
+                                    spacing=6,
+                                    expand=True,
+                                    controls=[
+                                        ft.IconButton(
+                                            icon=ft.Icons.ARROW_BACK_ROUNDED,
+                                            icon_color=TEXT_PRIMARY,
+                                            tooltip="Πίσω",
+                                            on_click=cancel_form,
+                                        ),
+                                        ft.Text(
+                                            title,
+                                            size=15 if is_desk else 14,
+                                            weight=ft.FontWeight.BOLD,
+                                            color=PRIMARY_LIGHT,
+                                            expand=True,
+                                            max_lines=1,
+                                            overflow=ft.TextOverflow.ELLIPSIS,
+                                        ),
+                                    ],
+                                ),
+                                ft.Row(spacing=4, controls=header_actions),
+                            ],
+                        ),
+                    ),
+                    ft.Container(
+                        expand=True,
+                        bgcolor=SURFACE,
+                        border=ft.Border.all(1, BORDER_COLOR),
+                        border_radius=12,
+                        padding=ft.Padding.only(left=16 if is_desk else 12, right=16 if is_desk else 12, top=18, bottom=12),
+                        content=form_body,
+                    ),
+                ],
+            ),
+        )
+        self.content.content = full_screen_editor
+        self.page.update()
 
     def delete_medication_from_dialog(self, med_id: int):
         def confirm_delete(e):
             database.delete_medication(med_id)
             self.selected_med_id = None
             self.page.pop_dialog()
-            self.page.pop_dialog()
-            self.load_medications()
+            self._render_current_tab()
             self.show_success("Το φάρμακο διαγράφηκε.")
 
         confirm_dialog = ft.AlertDialog(
+            modal=True,
             title=ft.Text("Επιβεβαίωση Διαγραφής"),
             bgcolor=SURFACE,
             content=ft.Text("Είστε σίγουροι ότι θέλετε να διαγράψετε αυτό το φάρμακο;"),
@@ -1260,11 +1321,17 @@ class MedicationApp:
                 )
             )
         else:
-            # Group by time slot
+            # Group by time slot and sort chronologically by meal relation
             for slot in calculations.TIME_SLOTS_ORDER:
                 slot_items = [it for it in sel_entries if slot in it["times"]]
                 if not slot_items:
                     continue
+                slot_items.sort(
+                    key=lambda it: (
+                        calculations.MEAL_ORDER.get(it["meal_relation"], 2),
+                        it["name"].lower(),
+                    )
+                )
                 self.cal_detail_col.controls.append(
                     ft.Text(f"🕒 {slot}", size=13, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY)
                 )
