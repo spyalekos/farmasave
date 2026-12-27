@@ -245,20 +245,38 @@ class MedicationApp:
                         ],
                     ),
                     ft.Row(
-                        spacing=4,
+                        spacing=6,
                         controls=[
-                            ft.IconButton(
-                                icon=ft.Icons.LIGHT_MODE_ROUNDED if self.is_dark_mode else ft.Icons.DARK_MODE_ROUNDED,
-                                icon_color=PRIMARY_LIGHT,
+                            ft.Container(
+                                width=36,
+                                height=36,
+                                border_radius=10,
+                                bgcolor=SURFACE_ALT,
+                                border=ft.Border.all(1, BORDER_COLOR),
+                                alignment=ft.Alignment(0, 0),
                                 tooltip="Ανοιχτό θέμα" if self.is_dark_mode else "Σκούρο θέμα",
                                 on_click=self.toggle_theme,
+                                content=ft.Icon(
+                                    ft.Icons.LIGHT_MODE_ROUNDED if self.is_dark_mode else ft.Icons.DARK_MODE_ROUNDED,
+                                    color="#fbbf24" if self.is_dark_mode else "#1e293b",
+                                    size=20,
+                                ),
                             ),
-                            ft.IconButton(
-                                icon=ft.Icons.HELP_OUTLINE_ROUNDED,
-                                icon_color=TEXT_SECONDARY,
+                            ft.Container(
+                                width=36,
+                                height=36,
+                                border_radius=10,
+                                bgcolor=SURFACE_ALT,
+                                border=ft.Border.all(1, BORDER_COLOR),
+                                alignment=ft.Alignment(0, 0),
                                 tooltip="Βοήθεια",
                                 visible=not is_desk,
                                 on_click=self._open_help_mobile,
+                                content=ft.Icon(
+                                    ft.Icons.HELP_OUTLINE_ROUNDED,
+                                    color=TEXT_PRIMARY,
+                                    size=20,
+                                ),
                             ),
                             ft.Button(
                                 content=ft.Row(
