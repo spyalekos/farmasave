@@ -171,23 +171,72 @@ if [ -f "$MAIN_KT" ]; then
     cat << 'EOF' > "$MAIN_KT"
 package gr.spyalekos.farmasave
 
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import com.journeyapps.barcodescanner.CaptureActivity
 import io.flutter.embedding.android.FlutterFragmentActivity
 import java.io.OutputStreamWriter
 import java.net.Socket
+import kotlin.math.hypot
 
 class MainActivity : FlutterFragmentActivity() {
     companion object {
         private const val SCAN_REQ_CODE = 49374
+        private const val PHONE_MAX_DIAGONAL_INCHES = 7.2
     }
 
     private var pendingPort: Int? = null
 
+    private fun isPhoneScreen(ctx: Context): Boolean {
+        val dm = ctx.resources.displayMetrics
+        val xdpi = if (dm.xdpi > 0f) dm.xdpi.toDouble() else dm.densityDpi.toDouble()
+        val ydpi = if (dm.ydpi > 0f) dm.ydpi.toDouble() else dm.densityDpi.toDouble()
+        val wIn = dm.widthPixels.toDouble() / xdpi
+        val hIn = dm.heightPixels.toDouble() / ydpi
+        return hypot(wIn, hIn) <= PHONE_MAX_DIAGONAL_INCHES
+    }
+
+    override fun attachBaseContext(newBase: Context) {
+        if (isPhoneScreen(newBase) && newBase.resources.configuration.fontScale != 1.0f) {
+            val config = Configuration(newBase.resources.configuration)
+            config.fontScale = 1.0f
+            super.attachBaseContext(newBase.createConfigurationContext(config))
+        } else {
+            super.attachBaseContext(newBase)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun ensurePhoneFontScaleLocked() {
+        if (isPhoneScreen(this) && resources.configuration.fontScale != 1.0f) {
+            val config = Configuration(resources.configuration)
+            config.fontScale = 1.0f
+            resources.updateConfiguration(config, resources.displayMetrics)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        ensurePhoneFontScaleLocked()
         super.onCreate(savedInstanceState)
         handleScanIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ensurePhoneFontScaleLocked()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        val cfg = if (isPhoneScreen(this) && newConfig.fontScale != 1.0f) {
+            Configuration(newConfig).apply { fontScale = 1.0f }
+        } else {
+            newConfig
+        }
+        super.onConfigurationChanged(cfg)
+        ensurePhoneFontScaleLocked()
     }
 
     override fun onNewIntent(intent: Intent) {
