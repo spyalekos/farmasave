@@ -1,0 +1,74 @@
+name: Build Windows Executable
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to attach the Windows .exe (e.g. v2.2.4)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python 3.13 & sync dependencies
+        shell: pwsh
+        run: |
+          uv python install 3.13
+          uv sync --python 3.13
+
+      - name: Build PharmaSave.exe with PyInstaller
+        shell: pwsh
+        run: |
+          uv run --python 3.13 pyinstaller --noconfirm farmasave.spec
+          if (-not (Test-Path "dist\PharmaSave.exe")) {
+            throw "Build failed: dist\PharmaSave.exe not found"
+          }
+
+      - name: Resolve version tag & rename artifact
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = "${{ github.event.inputs.release_tag }}"
+          if (-not $tag) {
+            $tag = "${{ github.event.release.tag_name }}"
+          }
+          if (-not $tag) {
+            $ver = uv run --python 3.13 python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])"
+            $tag = "v$($ver.Trim())"
+          }
+          $assetName = "PharmaSave-$tag-windows-x86_64.exe"
+          Copy-Item "dist\PharmaSave.exe" "$assetName" -Force
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+          echo "asset=$assetName" >> $env:GITHUB_OUTPUT
+          Get-Item $assetName | Select-Object Name, Length
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PharmaSave-windows-exe
+          path: ${{ steps.meta.outputs.asset }}
+
+      - name: Upload Windows .exe to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $asset = "${{ steps.meta.outputs.asset }}"
+          gh release upload $tag $asset --clobber
+          if ($tag -eq "v2.2.4") {
+            gh release delete-asset $tag "PharmaSave-v2.1.2-windows-x86_64.exe" --yes 2>$null || $true
+          }
